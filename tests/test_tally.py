@@ -1014,9 +1014,9 @@ def test_municipal_names_match_latin_cyrillic_and_note_wrong_shape():
     assert t["names"] == ["List 1", "List 2"] and "plain list" in t["names_note"]
 
 
-@pytest.mark.parametrize("etype, scope, note", [("2", "national", None), ("3", "municipal", None),
-                                                ("5", "council", None),
-                                                 ("9", "municipal", "unknown election type - set tally_scope")])
+@pytest.mark.parametrize("etype, scope, note", [("0", "national", None), ("2", "national", None),
+                                                ("3", "municipal", None), ("5", "council", None),
+                                                ("9", "municipal", "unknown election type - set tally_scope")])
 def test_scope_from_election_type_and_override(etype, scope, note):
     from rg2watch.models import Election
     s = store()

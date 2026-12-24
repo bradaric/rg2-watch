@@ -137,3 +137,19 @@ def test_list_names_municipalities_folding_together_are_rejected(tmp_path):
     f.write_text('[list_names]\n"2" = {"Novi Sad" = ["A"], "Нови Сад" = ["B"]}\n')
     with pytest.raises(ValueError, match='"Novi Sad" and "Нови Сад" name the same municipality'):
         load_config(f)
+
+
+def test_arithmetic_local_model_accepts_m3tis_and_rejects_bad_selectors(tmp_path):
+    import pytest
+    f = tmp_path / "c.toml"
+    f.write_text('arithmetic_local_model = "m3tis:qwen4-35b-a3b-384k#low"\n')
+    c = load_config(f)
+    assert c.arithmetic_local_model == "m3tis:qwen4-35b-a3b-384k#low"
+    assert c.m3tis_url == "http://127.0.0.1:18080/v1"
+    for bad in ('m3tis:', 'm3tis:#low', 'm3tis:qwen4#', 'm3tis:a#b#c', 'claude-haiku-5-5'):
+        f.write_text(f'arithmetic_local_model = "{bad}"\n')
+        with pytest.raises(ValueError):
+            load_config(f)
+    f.write_text('arithmetic_sonnet_model = "m3tis:qwen4-35b-a3b-384k"\n')
+    with pytest.raises(ValueError, match="paid API model"):
+        load_config(f)

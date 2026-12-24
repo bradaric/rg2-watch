@@ -9,8 +9,8 @@ from pathlib import Path
 import anthropic
 import httpx
 
-from .analyze import (ARITHMETIC_PROMPT_VERSION, AnalysisError, OllamaUnavailable, analyze_document,
-                      is_ollama, stored_model)
+from .analyze import (ARITHMETIC_PROMPT_VERSION, AnalysisError, M3tisUnavailable, OllamaUnavailable,
+                      analyze_document, stored_model)
 from .browse import SEV_RANK
 from .config import Config
 from .evaluate import TOKENS_PER_TILE, count_tiles, usd_for
@@ -217,7 +217,7 @@ def run_batch(docs: list[Doc], store: Store, rik: RikClient, ai, cfg: Config, ca
                     _sleep(BACKOFF_S[attempt])
                     continue
                 if not isinstance(exc, (RikError, httpx.HTTPError, RenderError, AnalysisError,
-                                        OllamaUnavailable, OpenCodeError)) and not _is_overload(exc):
+                                        OllamaUnavailable, M3tisUnavailable, OpenCodeError)) and not _is_overload(exc):
                     log.exception("analysis of %s failed", doc.url)
                 res["failed"] += 1
                 print(f"{label} | {model} | skipped: {_short(exc)}", file=err)

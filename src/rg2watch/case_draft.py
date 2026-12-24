@@ -2,7 +2,7 @@
 import logging
 import re
 
-from .analyze import _usage_cost, is_ollama
+from .analyze import _usage_cost, is_local
 from .config import Config, UnknownPrice, model_prices
 from .store import Store
 
@@ -29,7 +29,7 @@ class CaseDrafter:
                 raise DraftUnavailable(why or "Anthropic credentials are not configured; use the manual template")
         if client is None:
             raise DraftUnavailable("Anthropic credentials are not configured; use the manual template")
-        if is_ollama(self.cfg.model):
+        if is_local(self.cfg.model):
             raise DraftUnavailable("case drafting is available only with the configured Anthropic backend")
         try:
             model_prices(self.cfg)

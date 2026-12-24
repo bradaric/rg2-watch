@@ -22,7 +22,7 @@ class UnknownPrice(ValueError):
 
 def table_prices(model: str) -> tuple[float, float] | None:
     """Built-in price of a model (dated names like claude-haiku-5-5-2026... match), else None."""
-    if model.startswith(("ollama:", "opencode:")):
+    if model.startswith(("ollama:", "opencode:", "m3tis:")):
         return (0.0, 0.0)
     for name, price in PRICES.items():
         if model == name or model.startswith(name + "-"):
@@ -69,6 +69,8 @@ class Config:
     ollama_url: str = "http://localhost:11434"  # used when model = "ollama:<name>"
     ollama_num_ctx: int = 65536
     ollama_timeout_s: float = 900.0
+    m3tis_url: str = "http://127.0.0.1:18080/v1"  # used when model = "m3tis:<name>[#<effort>]"
+    m3tis_timeout_s: float = 900.0
     price_in_per_mtok: float | None = None  # override of the built-in table (PRICES); None = table
     price_out_per_mtok: float | None = None
     analysis_workers: int = 4
@@ -161,9 +163,14 @@ def load_config(path: Path | None) -> Config:
     if cfg.arithmetic_local_queue_limit < 0 or cfg.arithmetic_sonnet_workers < 1:
         raise ValueError("arithmetic_local_queue_limit must be >= 0 and "
                          "arithmetic_sonnet_workers must be >= 1")
-    if not cfg.arithmetic_local_model.startswith("ollama:"):
-        raise ValueError("arithmetic_local_model must be an ollama: model")
-    if cfg.arithmetic_sonnet_model.startswith("ollama:"):
+    if not cfg.arithmetic_local_model.startswith(("ollama:", "m3tis:")):
+        raise ValueError("arithmetic_local_model must be an ollama: or m3tis: model")
+    if cfg.arithmetic_local_model.startswith("m3tis:"):
+        sel = cfg.arithmetic_local_model[len("m3tis:"):]
+        name, sep, effort = sel.partition("#")
+        if not name or (sep and not effort) or "#" in effort:
+            raise ValueError("m3tis model must be m3tis:<model> or m3tis:<model>#<effort>")
+    if cfg.arithmetic_sonnet_model.startswith(("ollama:", "m3tis:")):
         raise ValueError("arithmetic_sonnet_model must be a paid API model")
     if not 0 <= cfg.serve_port <= 65535:
         raise ValueError(f"serve_port must be 0-65535: {cfg.serve_port}")

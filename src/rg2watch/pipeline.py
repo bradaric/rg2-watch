@@ -12,7 +12,8 @@ from pathlib import Path
 import anthropic
 
 from .analyze import (ARITHMETIC_PROMPT_VERSION, AnalysisError, AnalysisRefused, AnalysisResult,
-                      OllamaUnavailable, analyze_document, is_ollama, is_opencode, stored_model)
+                      M3tisUnavailable, OllamaUnavailable, analyze_document, is_m3tis, is_ollama,
+                      is_opencode, stored_model)
 from .arithmetic import adoptable_merge
 from .config import Config
 from .fetch import fetch_pdf
@@ -68,7 +69,7 @@ def _short(exc: BaseException, limit: int = _MAX_ERROR) -> str:
 
 
 def _is_overload(exc: BaseException) -> bool:
-    if isinstance(exc, (*OVERLOAD_ERRORS, OllamaUnavailable, OpenCodeUnavailable)):
+    if isinstance(exc, (*OVERLOAD_ERRORS, OllamaUnavailable, M3tisUnavailable, OpenCodeUnavailable)):
         return True
     body = getattr(exc, "body", None) if isinstance(exc, anthropic.APIStatusError) else None
     error = body.get("error") if isinstance(body, dict) else None
@@ -89,6 +90,7 @@ class AnalysisPipeline:
         self.anthropic = anthropic_client if sonnet_client is _SAME_CLIENT else sonnet_client
         self.cfg = cfg
         self._backend = ("OpenCode" if is_opencode(cfg.model) else
+                         "M3TiS" if is_m3tis(cfg.model) else
                          "Ollama" if is_ollama(cfg.model) else "Anthropic")
         self.on_findings, self.cache_dir, self.clock = on_findings, cache_dir, clock
         self.parent = client.election.parent

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import anthropic
 
-from .analyze import AnalysisError, OllamaUnavailable, analyze_document, stored_model
+from .analyze import AnalysisError, M3tisUnavailable, OllamaUnavailable, analyze_document, stored_model
 from .config import Config, model_prices
 from .models import Doc, Event
 from .opencode_client import OpenCodeError
@@ -135,7 +135,7 @@ def run_eval(labels: list[dict], pdf_dir: Path, store: Store, client, cfg: Confi
         except RenderError as exc:
             errors[name] = f"unreadable PDF: {exc}"
             continue
-        except (OllamaUnavailable, *GLOBAL_ERRORS) as exc:
+        except (OllamaUnavailable, M3tisUnavailable, *GLOBAL_ERRORS) as exc:
             errors[name] = f"{type(exc).__name__}: {exc}"
             print(f"API error affecting every form, stopping: {exc}", file=out)
             break

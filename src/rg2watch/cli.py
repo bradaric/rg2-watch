@@ -15,8 +15,9 @@ from urllib.parse import unquote, urlsplit
 
 import httpx
 
-from .analyze import (AnalysisError, OllamaUnavailable, analyze_document, is_ollama, is_opencode,
-                      parse_opencode_model, stored_model)
+from .analyze import (AnalysisError, M3tisUnavailable, OllamaUnavailable, analyze_document,
+                      is_local, is_m3tis, is_opencode, parse_m3tis_model, parse_opencode_model,
+                      stored_model)
 from .batch import ARITHMETIC_PROMPT_VERSION, ADHOC, describe_estimate, run_batch, select_forms
 from .browse import (SnapshotBusy, SnapshotGenerationConflict, build_page, copy_static,
                      default_parent, record_review, review_record, reviews_payload,
@@ -110,7 +111,7 @@ def _parser() -> argparse.ArgumentParser:
                             "analysis_enabled = true)")
     mode.add_argument("--no-analyze", action="store_true",
                       help="do not analyse, even if the config enables it")
-    s.add_argument("--model", help="override config model (including ollama: or opencode: selectors)")
+    s.add_argument("--model", help="override config model (including ollama:, m3tis:, or opencode: selectors)")
     s.add_argument("--analyze-backlog", action="store_true",
                    help="with analysis on, also analyse forms seen before analysis was enabled")
     s.add_argument("--no-ntfy", action="store_true",
@@ -132,7 +133,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--arithmetic-only", action="store_true",
                    help="batch: targeted second read of A1-A3 result numbers only")
     s.add_argument("--json", action="store_true", help="print report and findings as JSON")
-    s.add_argument("--model", help="override config model (including ollama: or opencode: selectors)")
+    s.add_argument("--model", help="override config model (including ollama:, m3tis:, or opencode: selectors)")
     s.add_argument("--doc-type", choices=["rg2", "rg7"], default="rg2",
                    help="single-file mode: rg7 reads a correction decision (default rg2)")
 
@@ -141,7 +142,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--labels", type=Path, required=True, help="labels JSONL (tests/golden/labels.jsonl)")
     s.add_argument("--pdf-dir", type=Path, required=True, help="directory holding the labelled PDFs")
     s.add_argument("--limit", type=_positive_int, help="only the first N labelled forms (N >= 1)")
-    s.add_argument("--model", help="override config model (including ollama: or opencode: selectors)")
+    s.add_argument("--model", help="override config model (including ollama:, m3tis:, or opencode: selectors)")
     s.add_argument("--cached", action="store_true",
                    help="use stored analyses only; never calls the API")
     s.add_argument("--yes", action="store_true", help="confirm the estimated API spend")
@@ -317,17 +318,19 @@ def _notifier_http() -> httpx.Client:
 
 
 def _analysis_client(cfg: Config):
-    """(client, None) for cfg.model's backend: Ollama, OpenCode, or Anthropic.
+    """(client, None) for cfg.model's backend: Ollama, M3TiS, OpenCode, or Anthropic.
     (None, reason) when the model has no known price: spend could not be tracked."""
     try:
         model_prices(cfg)
+        if is_m3tis(cfg.model):
+            parse_m3tis_model(cfg.model)
         if is_opencode(cfg.model):
             parse_opencode_model(cfg.model)
     except UnknownPrice as exc:
         return None, str(exc)
     except ValueError as exc:
         return None, str(exc)
-    if is_ollama(cfg.model):
+    if is_local(cfg.model):
         return httpx.Client(), None
     if is_opencode(cfg.model):
         try:
@@ -372,7 +375,7 @@ def _publication_api(store: Store, cfg: Config):
     from .drive_publish import DrivePublisher, LazyConfiguredDrive
     from .drive_root import DriveRoot
     from .publication_service import PublicationJobs
-    drafter = None if is_ollama(cfg.model) else CaseDrafter(store, cfg, _anthropic_client)
+    drafter = None if is_local(cfg.model) else CaseDrafter(store, cfg, _anthropic_client)
     cases = CaseHandoff(store, cfg, drafter)
     if cfg.drive_token_path.is_file():
         drive = LazyConfiguredDrive(cfg.drive_token_path)
@@ -1209,7 +1212,7 @@ def _run_watch(args, cfg: Config) -> int:
                         _store_finding(store, parent, f)
 
                 separate_sonnet = (cfg.arithmetic_recheck_enabled
-                                   and (is_ollama(cfg.model) or is_opencode(cfg.model)))
+                                   and (is_local(cfg.model) or is_opencode(cfg.model)))
                 sonnet = None
                 if separate_sonnet:
                     sonnet, sonnet_why = _anthropic_client()
@@ -1378,7 +1381,7 @@ def _cmd_analyze_batch(args, cfg: Config) -> int:
         print(f"{len(sel.docs)} form(s) selected, {len(sel.docs) - len(todo)} already analysed by "
               f"{model} (cached: rules re-applied, free)")
         max_usd = cfg.max_spend_usd if args.max_usd is None else args.max_usd
-        if is_ollama(cfg.model):
+        if is_local(cfg.model):
             print("local model, no API cost")
         elif todo:
             line, usd = describe_estimate(todo, _cache_dir(cfg), cfg)
@@ -1465,7 +1468,7 @@ def _cmd_analyze(args) -> int:
         doc = Doc("", "", path.name, "", 19 if rg7 else 6, str(path), "")
     try:
         result = analyze_document(render_tiles(path), ai, cfg, args.doc_type)
-    except (RenderError, AnalysisError, OllamaUnavailable, OpenCodeError) as exc:
+    except (RenderError, AnalysisError, OllamaUnavailable, M3tisUnavailable, OpenCodeError) as exc:
         cost = getattr(exc, "cost_usd", 0.0)
         if cost:
             error = str(exc)[:200]
@@ -1526,7 +1529,7 @@ def _cmd_eval(args) -> int:
     if args.limit:
         labels = labels[:args.limit]
     ai = None
-    local = is_ollama(cfg.model)
+    local = is_local(cfg.model)
     if not args.cached:
         ai, why = _analysis_client(cfg)
         if ai is None:
