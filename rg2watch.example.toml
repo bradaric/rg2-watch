@@ -69,6 +69,9 @@ anthropic_effort = "high"
 ollama_url = "http://localhost:11434"
 ollama_num_ctx = 65536
 ollama_timeout_s = 900
+# Local M3TiS OpenAI-compatible server: model = "m3tis:qwen4-35b-a3b-384k#low"
+m3tis_url = "http://127.0.0.1:18080/v1"
+m3tis_timeout_s = 900
 # Anthropic server-side refusal fallback (ignored by OpenCode and Ollama)
 fallbacks = true
 # Analysis pauses once the recorded analysis + explicit case-drafting spend of this election

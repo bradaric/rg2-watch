@@ -94,6 +94,20 @@ def test_public_council_station_cards_show_council_and_municipality_identity():
     assert r'station.council+"\u0000"+station.m+"\u0000"+station.no' in html
 
 
+def test_public_presidential_payload_and_candidate_wording():
+    s = store()
+    s.upsert_election(Election(P, "1", "0", "Записници Председнички избори 2026", BASE))
+    form(s, 1, clean_report())
+
+    data = build_public_results(s, Config(model=M, list_names={P: ["Кандидат А", "Кандидат Б"]}), P)
+    assert data["scope"] == "national" and data["presidential"] is True
+
+    html = (STATIC / "public_results.html").read_text(encoding="utf-8")
+    assert 'isPres?"Резултати по кандидатима":"Резултати по листама"' in html
+    assert 'isPres?"Кандидат ":"Листа "' in html
+    assert 'isPres?"Подаци по кандидатима нису доступни.":"Подаци по листама нису доступни."' in html
+
+
 def test_public_rg9_station_is_annulled_without_exposing_the_document():
     s = store()
     form(s, 1, clean_report())

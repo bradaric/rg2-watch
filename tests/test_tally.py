@@ -790,6 +790,13 @@ const cases = [
 for (const [input, expected] of cases) assert.equal(heroWarning(input), expected);
 assert.equal(heroWarning(cases[0][0] + "; " + cases[2][0]), cases[0][1] + "; " + cases[2][1]);
 assert.equal(heroWarning("future <opaque> warning"), "future <opaque> warning");
+global.T = {presidential: true};
+assert.equal(heroWarning("no expected ballot rows - comparable list totals unavailable"),
+  "Нема очекиваних редова на гласачком листићу — упоредиви збирови по кандидатима нису доступни");
+assert.equal(heroWarning("list_names has 2 names, forms have 3 lists - check config"),
+  "list_names има 2 назива, записници имају 3 кандидата — проверите конфигурацију");
+assert.deepEqual(heroListNames({names: ["List 1", "Ивица Дачић"], fallback_name_indices: [0]}),
+  ["Кандидат 1", "Ивица Дачић"]);
 '''
     result = subprocess.run(["node", "-e", script], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
@@ -1014,9 +1021,9 @@ def test_municipal_names_match_latin_cyrillic_and_note_wrong_shape():
     assert t["names"] == ["List 1", "List 2"] and "plain list" in t["names_note"]
 
 
-@pytest.mark.parametrize("etype, scope, note", [("2", "national", None), ("3", "municipal", None),
-                                                ("5", "council", None),
-                                                 ("9", "municipal", "unknown election type - set tally_scope")])
+@pytest.mark.parametrize("etype, scope, note", [("0", "national", None), ("2", "national", None),
+                                                ("3", "municipal", None), ("5", "council", None),
+                                                ("9", "municipal", "unknown election type - set tally_scope")])
 def test_scope_from_election_type_and_override(etype, scope, note):
     from rg2watch.models import Election
     s = store()

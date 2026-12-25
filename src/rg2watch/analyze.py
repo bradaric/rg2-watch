@@ -37,16 +37,40 @@ class OllamaUnavailable(Exception):
     """Local Ollama unreachable or too slow: transient, like Anthropic overload (defer, no attempt used)."""
 
 
+class M3tisUnavailable(Exception):
+    """Local M3TiS unreachable, busy, or too slow: transient, like Anthropic overload."""
+
+
 OLLAMA_PREFIX = "ollama:"
 OPENCODE_PREFIX = "opencode:"
+M3TIS_PREFIX = "m3tis:"
 
 
 def is_ollama(model: str) -> bool:
     return model.startswith(OLLAMA_PREFIX)
 
 
+def is_m3tis(model: str) -> bool:
+    return model.startswith(M3TIS_PREFIX)
+
+
+def is_local(model: str) -> bool:
+    return is_ollama(model) or is_m3tis(model)
+
+
 def is_opencode(model: str) -> bool:
     return model.startswith(OPENCODE_PREFIX)
+
+
+def parse_m3tis_model(model: str) -> tuple[str, str | None]:
+    """Return model name and optional reasoning effort from m3tis:<model>[#<effort>]."""
+    if not is_m3tis(model):
+        raise ValueError(f"not an m3tis model: {model!r}")
+    selector = model[len(M3TIS_PREFIX):]
+    name, sep, effort = selector.partition("#")
+    if not name or (sep and not effort) or "#" in effort:
+        raise ValueError("m3tis model must be m3tis:<model> or m3tis:<model>#<effort>")
+    return name, (effort if sep else None)
 
 
 def parse_opencode_model(model: str) -> tuple[str, str, str]:
@@ -69,6 +93,9 @@ def stored_model(model: str) -> str:
     """Name under which analyses are stored, without a local backend prefix."""
     if is_ollama(model):
         return model[len(OLLAMA_PREFIX):]
+    if is_m3tis(model):
+        parse_m3tis_model(model)  # reject malformed selectors before a cache lookup
+        return model[len(M3TIS_PREFIX):]
     if is_opencode(model):
         parse_opencode_model(model)  # reject malformed selectors before a cache lookup
         return model[len(OPENCODE_PREFIX):]
@@ -538,11 +565,91 @@ def analyze_ollama(tiles: list[Tile], http: httpx.Client | None, cfg: Config,
     return AnalysisResult(report, tin, tout, 0.0, name, data.get("done_reason") or "stop")
 
 
+def _strip_json_fence(text: str) -> str:
+    stripped = text.strip()
+    if stripped.startswith("```") and stripped.endswith("```"):
+        first_nl = stripped.find("\n")
+        if first_nl != -1:
+            return stripped[first_nl + 1:-3].strip()
+    return stripped
+
+
+def analyze_m3tis(tiles: list[Tile], http: httpx.Client | None, cfg: Config,
+                  kind: str = "rg2") -> AnalysisResult:
+    schema, _, prompt, _ = _kind(kind)
+    model_name, effort = parse_m3tis_model(cfg.model)
+    stored = stored_model(cfg.model)
+    names = ", ".join(t.name for t in tiles)
+    content: list[dict] = []
+    for t in tiles:
+        content.append({"type": "text", "text": f"{t.name}:"})
+        content.append({
+            "type": "image_url",
+            "image_url": {"url": "data:image/jpeg;base64,"
+                          + base64.standard_b64encode(t.jpeg).decode("ascii")},
+        })
+    content.append({
+        "type": "text",
+        "text": (
+            f"{prompt}\n\nReturn ONLY a single raw JSON object matching this exact JSON Schema "
+            f"(no Markdown fences, no commentary):\n"
+            f"{json.dumps(schema, ensure_ascii=False, separators=(',', ':'))}\n\n"
+            f"Images in order: {names}."
+        ),
+    })
+    body: dict = {
+        "model": model_name,
+        "stream": False,
+        "temperature": 0.0,
+        "max_tokens": MAX_TOKENS,
+        "messages": [{"role": "user", "content": content}],
+    }
+    if effort is not None:
+        body["reasoning_effort"] = effort
+    owns = http is None
+    http = http or httpx.Client()
+    try:
+        resp = http.post(f"{cfg.m3tis_url.rstrip('/')}/chat/completions",
+                         json=body, timeout=cfg.m3tis_timeout_s)
+    except (httpx.ConnectError, httpx.TimeoutException, httpx.RemoteProtocolError) as exc:
+        raise M3tisUnavailable(f"M3TiS at {cfg.m3tis_url}: {type(exc).__name__}: {exc}") from exc
+    finally:
+        if owns:
+            http.close()
+    if resp.status_code == 429 or resp.status_code >= 500:
+        raise M3tisUnavailable(f"M3TiS HTTP {resp.status_code}: {resp.text[:200]}")
+    if resp.status_code != 200:
+        raise AnalysisError(f"M3TiS HTTP {resp.status_code}: {resp.text[:200]}")
+    try:
+        data = resp.json()
+        choice = data["choices"][0]
+        text = choice["message"]["content"]
+        if not isinstance(text, str):
+            raise TypeError("message content is not a string")
+        finish = choice.get("finish_reason") or "unknown"
+        usage = data.get("usage") or {}
+        tin = usage.get("prompt_tokens") or 0
+        tout = usage.get("completion_tokens") or 0
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise AnalysisError(f"unexpected M3TiS response: {exc!r}") from exc
+    if finish != "stop":
+        raise AnalysisError(f"M3TiS response did not finish normally: {finish}", tin, tout)
+    try:
+        report = _parse_report(_strip_json_fence(text), kind)
+    except ValueError as exc:
+        raise AnalysisError(f"response is not valid JSON for the schema: {exc}", tin, tout) from exc
+    except (TypeError, KeyError, AttributeError) as exc:
+        raise AnalysisError(f"response does not match schema: {exc!r}", tin, tout) from exc
+    return AnalysisResult(report, tin, tout, 0.0, stored, finish)
+
+
 def analyze_document(tiles: list[Tile], client, cfg: Config, kind: str = "rg2") -> AnalysisResult:
-    """`client` is the Anthropic client, or (ollama: models) an httpx.Client / None.
+    """`client` is the Anthropic client, an OpenCodeClient, or (local models) an httpx.Client / None.
     `kind` "rg7" reads a correction decision; "arithmetic" reads only RG-2 result numbers."""
     if is_ollama(cfg.model):
         return analyze_ollama(tiles, client, cfg, kind)
+    if is_m3tis(cfg.model):
+        return analyze_m3tis(tiles, client, cfg, kind)
     schema, _, prompt, normalise = _kind(kind)
     if is_opencode(cfg.model):
         if not isinstance(client, OpenCodeClient):

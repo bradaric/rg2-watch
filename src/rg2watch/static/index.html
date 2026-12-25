@@ -495,7 +495,7 @@ stroke-width:2.5;
 <div class="officialmetric"><div class="k">Изашли бирачи</div><div class="v" id="officialvoted">–</div><div class="s" id="officialturnout"></div></div>
 <div class="officialmetric"><div class="k">Важећи листићи</div><div class="v" id="officialvalid">–</div><div class="s" id="officialinvalid"></div></div>
 </div>
-<div class="wrapx"><table id="officialtable" hidden><thead><tr><th>Бр.</th><th>Изборна листа</th><th>Гласови</th><th>Удео</th></tr></thead><tbody id="officialbody"></tbody></table></div>
+<div class="wrapx"><table id="officialtable" hidden><thead><tr><th>Бр.</th><th id="officialcol-name">Изборна листа</th><th>Гласови</th><th>Удео</th></tr></thead><tbody id="officialbody"></tbody></table></div>
 </div>
 <script src="jquery.min.js"></script>
 <script src="dataTables.min.js"></script>
@@ -2223,11 +2223,15 @@ function serbianCount(n, one, few, many) {
   const last100 = Math.abs(n) % 100, last10 = last100 % 10;
   return last100 >= 11 && last100 <= 14 ? many : last10 === 1 ? one : last10 >= 2 && last10 <= 4 ? few : many;
 }
+function isPresidential() {
+  return typeof T !== "undefined" && !!(T && T.presidential);
+}
 function heroWarning(note) {
+  const pres = isPresidential(), byItem = pres ? "по кандидатима" : "по листама";
   const exact = {
     "unknown election type - set tally_scope": "Непозната врста избора — подесите tally_scope",
-    "municipality unknown - forms may be from different ballots, no list totals": "Општина није позната — записници могу бити са различитих гласачких листића, без збирова по листама",
-    "no expected ballot rows - comparable list totals unavailable": "Нема очекиваних редова на гласачком листићу — упоредиви збирови по листама нису доступни",
+    "municipality unknown - forms may be from different ballots, no list totals": "Општина није позната — записници могу бити са различитих гласачких листића, без збирова " + byItem,
+    "no expected ballot rows - comparable list totals unavailable": "Нема очекиваних редова на гласачком листићу — упоредиви збирови " + byItem + " нису доступни",
     "list_names must be a plain list for a national election": "list_names мора бити обична листа за републичке изборе",
     "list_names must map municipality -> names for a municipal election": "list_names мора да пресликава општину у називе за локалне изборе",
     "list_names must map council -> names for a council election": "list_names мора да пресликава национални савет у називе листа"
@@ -2238,7 +2242,9 @@ function heroWarning(note) {
     if (!m) return part;
     const names = Number(m[1]), lists = Number(m[2]);
     return "list_names има " + m[1] + " " + serbianCount(names, "назив", "назива", "назива") +
-      ", записници имају " + m[2] + " " + serbianCount(lists, "листу", "листе", "листа") + " — проверите конфигурацију";
+      ", записници имају " + m[2] + " " +
+      (pres ? serbianCount(lists, "кандидата", "кандидата", "кандидата") : serbianCount(lists, "листу", "листе", "листа")) +
+      " — проверите конфигурацију";
   }).join("; ");
 }
 const SERBIAN_MUNICIPALITY_COLLATOR = new Intl.Collator("sr-Cyrl");
@@ -2250,8 +2256,9 @@ function sortHeroMunis(rows) {
   return [...rows].sort((a, b) => SERBIAN_MUNICIPALITY_COLLATOR.compare(heroMuniName(a), heroMuniName(b)));
 }
 function heroListNames(owner) {
-  const names = owner && owner.names || [], fallback = new Set(owner && owner.fallback_name_indices || []);
-  return names.map((name, i) => fallback.has(i) ? "Листа " + (i + 1) : name);
+  const names = owner && owner.names || [], fallback = new Set(owner && owner.fallback_name_indices || []),
+    prefix = isPresidential() ? "Кандидат " : "Листа ";
+  return names.map((name, i) => fallback.has(i) ? prefix + (i + 1) : name);
 }
 function heroFlagged(raw) {
   const list = NV() === "filed" ? T.excluded_filed : T.excluded;
@@ -2483,7 +2490,7 @@ function renderStationChart(body, station, owner, viewName) {
   const status = diff ? "Са исправкама: " + stationStatus(corrected) + " · Оригинално: " + stationStatus(filed)
     : stationStatus(chosen);
   if (diff) body.append(mk("p", status, "stationnote"));
-  if (!listRows.length) { body.append(mk("p", "Подаци по листама нису доступни.", "stationnote")); return; }
+  if (!listRows.length) { body.append(mk("p", isPresidential() ? "Подаци по кандидатима нису доступни." : "Подаци по листама нису доступни.", "stationnote")); return; }
   const max = Math.max(1, ...listRows.map(row => Math.abs(row.value || 0)));
   for (const item of listRows) {
     const row = mk("div", null, "stationbar"), label = mk("div", item.no + ". " + item.name),
@@ -2542,7 +2549,13 @@ function renderStationResults() {
   $("stationwinnerlabel").textContent = viewName === "diff" ? "Највећа промена" : "Победник";
   $("stationsharelabel").textContent = viewName === "diff" ? "Гласови" : "Удео";
   $("stationmarginlabel").textContent = viewName === "diff" ? "Удео" : "Маргина";
-  $("sortwinner").textContent = viewName === "diff" ? "Листа са највећом променом" : "Победник";
+  const pres = isPresidential(), barOpts = $("stationbars").options;
+  if (barOpts && barOpts.length >= 3) {
+    barOpts[0].textContent = pres ? "1 кандидат" : "1 листа";
+    barOpts[1].textContent = pres ? "2 кандидата" : "2 листе";
+    barOpts[2].textContent = pres ? "3 кандидата" : "3 листе";
+  }
+  $("sortwinner").textContent = viewName === "diff" ? (pres ? "Кандидат са највећом променом" : "Листа са највећом променом") : "Победник";
   $("sortshare").textContent = viewName === "diff" ? "Величина промене" : "Удео победника";
   $("sortturnouthigh").textContent = viewName === "diff" ? "Највећа промена излазности" : "Највећа излазност";
   $("sortturnoutlow").textContent = viewName === "diff" ? "Најмања промена излазности" : "Најмања излазност";
@@ -2741,14 +2754,16 @@ function renderHero() {
       serbianCount(annulled, "бирачко место", "бирачка места", "бирачких места") + " (РГ-9)");
     if (undetermined) formContext.push("Резултати се не могу утврдити: " + num(undetermined) + " " +
       serbianCount(undetermined, "бирачко место", "бирачка места", "бирачких места") + " (РГ-8)");
+    const byItem = isPresidential() ? "по кандидатима" : "по листама";
     if (otherExcluded > 0) formContext.push("Није урачунато: " + num(otherExcluded) +
-      " записника — подаци по листама нису потпуни или усаглашени");
+      " записника — подаци " + byItem + " нису потпуни или усаглашени");
     if (mode === "all") formContext.push(processedSummary);
     put("hs-forms-context", formContext.join("\n"));
   }
   put("hv-valid", none ? "-" : dg ? dnum(t.valid) : num(t.valid));
   const gap = t.turnout == null ? null : t.voted - t.valid - t.invalid;
   const noComparableLists = (muniScope && allMunis) || !t.lists || !names.length;
+  const byItem = isPresidential() ? "по кандидатима" : "по листама";
   if (none) {
     put("hs-valid-primary", "");
     put("hs-valid-context", "");
@@ -2761,7 +2776,7 @@ function renderHero() {
         "; само оригинално: " + p.filed_only_vote_forms + "; ни у једном: " + neither + ")",
       "Разлика неурачунатих важећих гласова: " + dnum(t.withheld_valid),
       "Разлика неусаглашене излазности: " + dnum(gap)];
-    if (noComparableLists) lines.push("Упоредиви збирови по листама нису доступни за овај обухват.");
+    if (noComparableLists) lines.push("Упоредиви збирови " + byItem + " нису доступни за овај обухват.");
     put("hs-valid-primary", lines.join("\n"));
     put("hs-valid-context", "");
   } else {
@@ -2769,8 +2784,8 @@ function renderHero() {
       "Неусаглашено: " + snum(gap)];
     const context = [];
     if (t.withheld_valid > 0) context.push("Није урачунато: " + num(t.withheld_valid) +
-      " важећих гласова — подаци по листама нису потпуни или усаглашени");
-    if (noComparableLists) context.push("Упоредиви збирови по листама нису доступни за овај обухват.");
+      " важећих гласова — подаци " + byItem + " нису потпуни или усаглашени");
+    if (noComparableLists) context.push("Упоредиви збирови " + byItem + " нису доступни за овај обухват.");
     put("hs-valid-primary", primary.join("\n"));
     put("hs-valid-context", context.join("\n"));
   }
@@ -2835,6 +2850,7 @@ function renderOfficialResults(data) {
   $("officialnotice").hidden = age <= 180;
   $("officialnotice").textContent = "Последњи успешно преузети званични подаци су старији од три минута.";
   $("officialsummary").hidden = false; $("officialtable").hidden = false;
+  $("officialcol-name").textContent = (isPresidential() || /председни/i.test(data.title || "")) ? "Кандидат" : "Изборна листа";
   put("officialstations", num(data.stations.processed) + " / " + num(data.stations.total));
   put("officialcoverage", pc(data.stations.total ? data.stations.processed / data.stations.total : null) + " бирачких места");
   put("officialregistered", num(data.voters.registered));
