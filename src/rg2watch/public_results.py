@@ -110,6 +110,7 @@ def build_public_results(store: Store, cfg: Config, parent: str) -> dict:
         "built": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "title": _display_title(tally["title"]),
         "scope": tally["scope"],
+        "presidential": bool(tally.get("presidential")),
         "scope_note": tally["scope_note"],
         "names": tally["names"],
         "fallback_name_indices": tally["fallback_name_indices"],

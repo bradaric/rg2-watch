@@ -792,6 +792,7 @@ def build_tally(store: Store, cfg: Config, parent: str, model: str,
                    if f["ex"].get("filed") is not None else None)}
         for f in forms]
     return {"model": model, "parent": parent, "title": e.title if e else parent, "scope": scope,
+            "presidential": bool(e and e.election_type == "0"),
             "scope_note": scope_note, **top, "munis": munis, "overall": total, "notes": notes,
             "selected_ids": [d["id"] for d in mains],
             "decision_warnings": decision_warnings,

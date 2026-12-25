@@ -790,6 +790,13 @@ const cases = [
 for (const [input, expected] of cases) assert.equal(heroWarning(input), expected);
 assert.equal(heroWarning(cases[0][0] + "; " + cases[2][0]), cases[0][1] + "; " + cases[2][1]);
 assert.equal(heroWarning("future <opaque> warning"), "future <opaque> warning");
+global.T = {presidential: true};
+assert.equal(heroWarning("no expected ballot rows - comparable list totals unavailable"),
+  "Нема очекиваних редова на гласачком листићу — упоредиви збирови по кандидатима нису доступни");
+assert.equal(heroWarning("list_names has 2 names, forms have 3 lists - check config"),
+  "list_names има 2 назива, записници имају 3 кандидата — проверите конфигурацију");
+assert.deepEqual(heroListNames({names: ["List 1", "Ивица Дачић"], fallback_name_indices: [0]}),
+  ["Кандидат 1", "Ивица Дачић"]);
 '''
     result = subprocess.run(["node", "-e", script], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr

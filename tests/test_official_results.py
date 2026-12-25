@@ -12,9 +12,11 @@ ELECTION = Election("779676", "x", "3", "Записници Парламента
                     "https://rik.example")
 
 
-def test_official_results_are_only_supported_for_parliamentary_elections():
+def test_official_results_are_supported_for_presidential_and_parliamentary_elections():
+    assert official_results_supported(Election("0", "r", "0", "Председнички", "https://rik"))
     assert official_results_supported(Election("1", "r", "2", "Парламентарни", "https://rik"))
-    assert not official_results_supported(Election("2", "r", "5", "НСНМ", "https://rik"))
+    assert not official_results_supported(Election("2", "r", "3", "Локални", "https://rik"))
+    assert not official_results_supported(Election("3", "r", "5", "НСНМ", "https://rik"))
 
 
 def result_payload():
@@ -131,3 +133,67 @@ def test_atomic_writer_keeps_a_self_contained_json_snapshot(tmp_path):
 
     assert json.loads(path.read_text()) == data
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_client_fetches_presidential_type_1_and_handles_concatenated_stub_json():
+    pres = Election("999000", "r", "0", "Записници Председнички избори 2026", "https://rik.example")
+    stub = {
+        "processed_config": {"data": {"datasets": [{"data": [1, 1]}]}},
+        "sum_config": {"data": {"datasets": [{"data": [1, 1]}]}},
+        "stat_sum_numbers": {"available": 0, "number_of_stations": 0, "datetime": "-",
+                             "election_title": "", "allowed_download": False},
+        "table_data": [],
+    }
+    real = {
+        **result_payload(),
+        "stat_sum_numbers": {**result_payload()["stat_sum_numbers"],
+                             "election_title": "Председнички 2026"},
+        "table_data": [
+            {"count_number": 1, "list_image": "", "list_name": "Богољуб Карић",
+             "won_number": "239.908", "won_percent": 18.45},
+            {"count_number": 2, "list_image": "", "list_name": "Ивица Дачић",
+             "won_number": "241.689", "won_percent": 18.58},
+        ],
+    }
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path, request.content.decode()))
+        if request.url.path == "/542645/rezultati/":
+            return httpx.Response(200, text="page")
+        if request.url.path == "/get-elections/":
+            return httpx.Response(200, json={"rounds": {"824732": "Председнички 2026"}})
+        if request.url.path == "/get_results/":
+            return httpx.Response(200, text=json.dumps(stub) + json.dumps(real),
+                                  headers={"Content-Type": "application/json"})
+        raise AssertionError(request.url)
+
+    client = OfficialResultsClient(pres, httpx.Client(transport=httpx.MockTransport(handler)),
+                                   now=lambda: "2026-12-27T21:00:00Z")
+    data = client.fetch()
+
+    assert "election_type=1" in seen[1][2]
+    assert "type=1" in seen[2][2] and "election_round=824732" in seen[2][2]
+    assert data["title"] == "Председнички 2026"
+    assert data["lists"] == [
+        {"no": 1, "name": "Богољуб Карић", "votes": 239908, "share": 0.1845},
+        {"no": 2, "name": "Ивица Дачић", "votes": 241689, "share": 0.1858},
+    ]
+
+
+def test_client_rejects_trailing_garbage_or_non_object_json():
+    pres = Election("999000", "r", "0", "Председнички 2026", "https://rik.example")
+
+    def make_client(text):
+        def handler(request):
+            if request.method == "GET":
+                return httpx.Response(200, text="page")
+            if request.url.path == "/get-elections/":
+                return httpx.Response(200, json={"rounds": {"824732": "Председнички 2026"}})
+            return httpx.Response(200, text=text)
+        return OfficialResultsClient(pres, httpx.Client(transport=httpx.MockTransport(handler)))
+
+    with pytest.raises(OfficialResultsError, match="not JSON"):
+        make_client(json.dumps(result_payload()) + " trailing").fetch()
+    with pytest.raises(OfficialResultsError, match="not an object"):
+        make_client("[]").fetch()

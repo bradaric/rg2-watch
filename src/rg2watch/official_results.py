@@ -13,6 +13,8 @@ from .models import Election
 
 
 RESULTS_PATH = "/542645/rezultati/"
+# Maps RIK zapisnici property_election_type -> /542645/rezultati/ election_type / type.
+RESULTS_TYPES = {"0": "1", "2": "2"}
 
 
 class OfficialResultsError(ValueError):
@@ -21,7 +23,35 @@ class OfficialResultsError(ValueError):
 
 def official_results_supported(election: Election) -> bool:
     """Whether RIK exposes this election through the national official-results feed."""
-    return election.election_type == "2"
+    return election.election_type in RESULTS_TYPES
+
+
+def _decode_json_object(text: str) -> dict:
+    """Decode one JSON object, or the populated result when RIK concatenates a stub + object."""
+    decoder = json.JSONDecoder()
+    idx, end = 0, len(text)
+    objects: list[dict] = []
+    while idx < end:
+        while idx < end and text[idx].isspace():
+            idx += 1
+        if idx >= end:
+            break
+        try:
+            value, idx = decoder.raw_decode(text, idx)
+        except ValueError as exc:
+            raise OfficialResultsError("RIK response is not JSON") from exc
+        if not isinstance(value, dict):
+            raise OfficialResultsError("RIK response is not an object")
+        objects.append(value)
+    if not objects:
+        raise OfficialResultsError("RIK response is not JSON")
+    if len(objects) == 1:
+        return objects[0]
+    populated = [obj for obj in objects
+                 if (isinstance(obj.get("stat_sum_numbers"), dict)
+                     and "processed_stations" in obj["stat_sum_numbers"])
+                 or (isinstance(obj.get("table_data"), list) and obj["table_data"])]
+    return populated[-1] if populated else objects[-1]
 
 
 def _integer(value) -> int:
@@ -92,6 +122,7 @@ class OfficialResultsClient:
         self.election, self.http, self.timeout_s = election, http, timeout_s
         self.now = now or (lambda: datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
         self.source = election.base_url.rstrip("/") + RESULTS_PATH
+        self.results_type = RESULTS_TYPES.get(election.election_type, "2")
         self._round: str | None = None
         match = re.search(r"\b(20\d{2})\b", election.title)
         self.year = match.group(1) if match else None
@@ -101,20 +132,14 @@ class OfficialResultsClient:
             self.election.base_url.rstrip("/") + path, data=data, timeout=self.timeout_s,
             headers={"Referer": self.source, "X-Requested-With": "XMLHttpRequest"})
         response.raise_for_status()
-        try:
-            body = response.json()
-        except ValueError as exc:
-            raise OfficialResultsError("RIK response is not JSON") from exc
-        if not isinstance(body, dict):
-            raise OfficialResultsError("RIK response is not an object")
-        return body
+        return _decode_json_object(response.text)
 
     def _discover_round(self) -> str:
         if self.year is None:
             raise OfficialResultsError("election title has no year for RIK results discovery")
         response = self.http.get(self.source, timeout=self.timeout_s)
         response.raise_for_status()
-        body = self._post("/get-elections/", {"election_type": "2"})
+        body = self._post("/get-elections/", {"election_type": self.results_type})
         rounds = body.get("rounds")
         if not isinstance(rounds, dict):
             raise OfficialResultsError("invalid RIK results rounds")
@@ -132,7 +157,7 @@ class OfficialResultsClient:
                 self._round = self._discover_round()
             try:
                 body = self._post("/get_results/", {
-                    "should_update_pies": "1", "type": "2", "election_round": self._round,
+                    "should_update_pies": "1", "type": self.results_type, "election_round": self._round,
                     "region": "0", "municipality": "0", "election_station": "0",
                 })
                 break
