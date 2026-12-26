@@ -182,6 +182,48 @@ def test_client_fetches_presidential_type_1_and_handles_concatenated_stub_json()
     ]
 
 
+def test_presidential_snapshot_waits_for_results_without_overwriting_previous_data(tmp_path):
+    election = Election("924971", "824732", "1", "Председнички 2026", "https://rik.example")
+    published = result_payload()
+    published["stat_sum_numbers"]["election_title"] = election.title
+    waiting = {
+        **published,
+        "stat_sum_numbers": {
+            "election_title": election.title, "datetime": "-", "available": "0",
+            "number_of_stations": "8.308", "processed_stations": "0", "total_voters": "0",
+        },
+        "processed_config": {"data": {"datasets": [{"data": [0, None]}]}},
+        "sum_config": {"data": {"datasets": [{"data": [None, None]}]}},
+    }
+    malformed = {**waiting, "stat_sum_numbers": published["stat_sum_numbers"]}
+    responses = iter([waiting, published, waiting, malformed])
+
+    def handler(request):
+        if request.url.path == "/542645/rezultati/":
+            return httpx.Response(200, text="page")
+        if request.url.path == "/get-elections/":
+            return httpx.Response(200, json={"rounds": {election.round: election.title}})
+        if request.url.path == "/get_results/":
+            return httpx.Response(200, json=next(responses))
+        raise AssertionError(request.url)
+
+    path = tmp_path / "official-results.json"
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        client = OfficialResultsClient(election, http)
+        write_official_results(path, client.fetch())
+        assert not path.exists()
+
+        write_official_results(path, client.fetch())
+        snapshot = path.read_text()
+        assert json.loads(snapshot)["stations"]["processed"] == 3791
+        write_official_results(path, client.fetch())
+        assert path.read_text() == snapshot
+
+        with pytest.raises(OfficialResultsError, match="invalid RIK result number"):
+            write_official_results(path, client.fetch())
+        assert path.read_text() == snapshot
+
+
 def test_client_rejects_trailing_garbage_or_non_object_json():
     pres = Election("999000", "r", "0", "Председнички 2026", "https://rik.example")
 

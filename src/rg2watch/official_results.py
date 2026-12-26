@@ -78,7 +78,7 @@ def _chart_pair(body: dict, key: str) -> tuple[int, int]:
     return _integer(values[0]), _integer(values[1])
 
 
-def _normalize(body: dict, source: str, built: str) -> dict:
+def _normalize(body: dict, source: str, built: str) -> dict | None:
     if not isinstance(body, dict):
         raise OfficialResultsError("RIK results response is not an object")
     try:
@@ -88,6 +88,10 @@ def _normalize(body: dict, source: str, built: str) -> dict:
         raise OfficialResultsError("invalid RIK results response") from exc
     if not isinstance(summary, dict) or not isinstance(table, list):
         raise OfficialResultsError("invalid RIK results response")
+    # Before publication RIK can list candidates while leaving chart counts unset.
+    if (rik_at == "-" and str(summary.get("processed_stations")) == "0"
+            and str(summary.get("available")) == "0"):
+        return None
     not_voted, voted = _chart_pair(body, "processed_config")
     valid, invalid = _chart_pair(body, "sum_config")
     lists = []
@@ -152,7 +156,7 @@ class OfficialResultsClient:
             raise OfficialResultsError(f"multiple RIK results rounds for {self.year}")
         return matches[0][0]
 
-    def fetch(self) -> dict:
+    def fetch(self) -> dict | None:
         for attempt in range(2):
             if self._round is None:
                 self._round = self._discover_round()
@@ -169,7 +173,9 @@ class OfficialResultsClient:
         return _normalize(body, self.source, self.now())
 
 
-def write_official_results(path: Path, data: dict) -> None:
+def write_official_results(path: Path, data: dict | None) -> None:
+    if data is None:
+        return  # No new snapshot; keep the last successful one, if any.
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
     try:
