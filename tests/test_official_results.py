@@ -13,7 +13,8 @@ ELECTION = Election("779676", "x", "3", "Записници Парламента
 
 
 def test_official_results_are_supported_for_presidential_and_parliamentary_elections():
-    assert official_results_supported(Election("0", "r", "0", "Председнички", "https://rik"))
+    assert official_results_supported(Election("0", "r", "0", "Председнички 2022", "https://rik"))
+    assert official_results_supported(Election("924971", "824732", "1", "Председнички 2026", "https://rik"))
     assert official_results_supported(Election("1", "r", "2", "Парламентарни", "https://rik"))
     assert not official_results_supported(Election("2", "r", "3", "Локални", "https://rik"))
     assert not official_results_supported(Election("3", "r", "5", "НСНМ", "https://rik"))
