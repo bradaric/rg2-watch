@@ -45,11 +45,11 @@ EMPTY_BALLOT_NOTE = TALLY_WARNING_TEMPLATES["empty_ballot"]
 
 
 def scope_of(store: Store, cfg: Config, parent: str) -> tuple[str, str | None]:
-    """Configured/RIK tally scope and warning. Types 0 and 2 are national; 5 is per minority council."""
+    """Configured/RIK tally scope and warning. Types 0, 1 and 2 are national; 5 is per minority council."""
     if parent in cfg.tally_scope:
         return cfg.tally_scope[parent], None
     e = store.get_election(parent)
-    kind = {"0": "national", "2": "national", "3": "municipal", "5": "council"}.get(
+    kind = {"0": "national", "1": "national", "2": "national", "3": "municipal", "5": "council"}.get(
         e.election_type if e else None)
     return (kind, None) if kind else ("municipal", UNKNOWN_TYPE_NOTE)
 
@@ -792,7 +792,7 @@ def build_tally(store: Store, cfg: Config, parent: str, model: str,
                    if f["ex"].get("filed") is not None else None)}
         for f in forms]
     return {"model": model, "parent": parent, "title": e.title if e else parent, "scope": scope,
-            "presidential": bool(e and e.election_type == "0"),
+            "presidential": bool(e and e.election_type in ("0", "1")),
             "scope_note": scope_note, **top, "munis": munis, "overall": total, "notes": notes,
             "selected_ids": [d["id"] for d in mains],
             "decision_warnings": decision_warnings,

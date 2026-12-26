@@ -95,12 +95,13 @@ def test_public_council_station_cards_show_council_and_municipality_identity():
 
 
 def test_public_presidential_payload_and_candidate_wording():
-    s = store()
-    s.upsert_election(Election(P, "1", "0", "Записници Председнички избори 2026", BASE))
-    form(s, 1, clean_report())
+    for etype in ("0", "1"):
+        s = store()
+        s.upsert_election(Election(P, "1", etype, "Записници Председнички избори 2026", BASE))
+        form(s, 1, clean_report())
 
-    data = build_public_results(s, Config(model=M, list_names={P: ["Кандидат А", "Кандидат Б"]}), P)
-    assert data["scope"] == "national" and data["presidential"] is True
+        data = build_public_results(s, Config(model=M, list_names={P: ["Кандидат А", "Кандидат Б"]}), P)
+        assert data["scope"] == "national" and data["presidential"] is True
 
     html = (STATIC / "public_results.html").read_text(encoding="utf-8")
     assert 'isPres?"Резултати по кандидатима":"Резултати по листама"' in html

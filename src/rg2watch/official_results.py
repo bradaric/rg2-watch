@@ -14,7 +14,8 @@ from .models import Election
 
 RESULTS_PATH = "/542645/rezultati/"
 # Maps RIK zapisnici property_election_type -> /542645/rezultati/ election_type / type.
-RESULTS_TYPES = {"0": "1", "2": "2"}
+# Presidential was "0" in 2022 (288987) and "1" in 2026 (924971).
+RESULTS_TYPES = {"0": "1", "1": "1", "2": "2"}
 
 
 class OfficialResultsError(ValueError):
